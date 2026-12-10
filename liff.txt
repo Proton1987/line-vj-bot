@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+  <title>LINE Music Player</title>
+
+  <!-- Favicon สำหรับเปลี่ยนรูปบนปุ่มย่อวงกลมลอยของ LINE -->
+  <link id="favicon" rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3844/3844724.png">
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3844/3844724.png">
+
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    :root {
+      --bg-color: #121212;
+      --card-bg: #1e1e1e;
+      --card-hover: #282828;
+      --primary: #00B900;
+      --text-main: #ffffff;
+      --text-sub: #aaaaaa;
+      --danger: #e53935;
+    }
+
+    * { 
+      box-sizing: border-box; 
+      margin: 0; 
+      padding: 0; 
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    button, input {
+      touch-action: manipulation; /* กันดับเบิลแตะแล้วซูม */
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: clamp(12px, 3vw, 20px);
+      padding-top: max(clamp(12px, 3vw, 20px), env(safe-area-inset-top));
+      padding-bottom: max(clamp(12px, 3vw, 20px), env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(12px, 2.5vw, 18px);
+    }
+
+    .search-box {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .search-input {
+      flex: 1;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid #333;
+      background: var(--card-bg);
+      color: #fff;
+      font-size: 16px; /* ต่ำกว่า 16px แล้ว iOS จะซูมหน้าจอเข้าเองตอนแตะช่องพิมพ์ */
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .search-input:focus {
+      border-color: var(--primary);
+    }
+
+    .btn-search {
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .now-playing-card {
+      background: var(--card-bg);
+      border-radius: 20px;
+      padding: clamp(14px, 4vw, 20px);
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    .cover-container {
+      position: relative;
+      width: 100%;
+      max-height: 240px;
+      aspect-ratio: 16/9;
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      background-color: #2a2a2a;
+    }
+
+    .cover-art {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .song-title {
+      font-size: clamp(15px, 4vw, 18px);
+      font-weight: 700;
+      margin-bottom: 6px;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+
+    .status-text {
+      font-size: 12px;
+      color: var(--primary);
+      margin-bottom: 14px;
+    }
+
+    audio {
+      width: 100%;
+      height: 42px;
+      border-radius: 8px;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .btn-ctrl {
+      background: #2a2a2a;
+      color: #fff;
+      border: none;
+      border-radius: 50%;
+      width: 44px;
+      height: 44px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .btn-ctrl:active {
+      transform: scale(0.94);
+    }
+
+    .btn-ctrl:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .btn-fix {
+      background: none;
+      border: 1px solid #333;
+      color: var(--text-sub);
+      border-radius: 8px;
+      font-size: 12px;
+      padding: 6px 12px;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+
+    .btn-fix:active {
+      opacity: 0.7;
+    }
+
+    .controls {
+      align-items: center;
+      gap: 22px;
+    }
+
+    .btn-ctrl {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      width: 48px;
+      height: 48px;
+      transition: transform 0.12s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .btn-ctrl svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .btn-ctrl:not(:disabled):active {
+      transform: scale(0.92);
+    }
+
+    .btn-main {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      background: linear-gradient(145deg, #1ed41e, #00a000);
+      box-shadow: 0 6px 18px rgba(0, 185, 0, 0.35), 0 0 0 6px rgba(0, 185, 0, 0.12);
+    }
+
+    .btn-main:disabled {
+      background: #2a2a2a;
+      box-shadow: none;
+    }
+
+    .btn-main svg {
+      width: 32px;
+      height: 32px;
+    }
+
+    .btn-main .ic-play {
+      margin-left: 3px; /* ชดเชยให้สามเหลี่ยมดูอยู่กลางวงกลม */
+    }
+
+    .btn-main .ic-pause {
+      display: none;
+    }
+
+    .btn-main.is-playing .ic-play {
+      display: none;
+    }
+
+    .btn-main.is-playing .ic-pause {
+      display: block;
+    }
+
+    .btn-main .spin {
+      display: none;
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      border-top-color: #fff;
+      animation: spin 0.8s linear infinite;
+      pointer-events: none;
+    }
+
+    .btn-main.is-loading .spin {
+      display: block;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .seek-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .seek-row .time {
+      font-size: 12px;
+      color: var(--text-sub);
+      min-width: 38px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #seekBar {
+      flex: 1;
+      height: 28px;
+      accent-color: var(--primary);
+    }
+
+    audio {
+      display: none;
+    }
+
+    .status-text.error {
+      color: var(--danger);
+    }
+
+    .empty-note {
+      font-size: 12px;
+      color: #666;
+      text-align: center;
+      padding: 10px;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-sub);
+      margin-top: 4px;
+    }
+
+    .list-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .item-card {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+
+    .item-card:hover {
+      background: var(--card-hover);
+    }
+
+    .item-thumb {
+      width: clamp(44px, 12vw, 52px);
+      height: clamp(44px, 12vw, 52px);
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .item-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #fff;
+    }
+
+    .item-channel {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-sm {
+      padding: 8px 14px;
+      font-size: 12px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .btn-play-now { 
+      background: var(--primary); 
+      color: #fff; 
+    }
+
+    .btn-close {
+      background: var(--danger);
+      color: #fff;
+      border: none;
+      padding: 14px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      margin-top: 8px;
+      width: 100%;
+    }
+
+    @media (min-width: 768px) {
+      .container { max-width: 560px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="search-box">
+      <input type="text" id="searchInput" class="search-input" placeholder="พิมพ์ชื่อเพลงที่ต้องการ...">
+      <button class="btn-search" id="searchBtn">🔍 ค้นหา</button>
+    </div>
+
+    <div class="now-playing-card">
+      <div class="cover-container">
+        <img id="cover" class="cover-art" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 225'%3E%3Crect width='400' height='225' fill='%232a2a2a'/%3E%3Ctext x='200' y='125' font-size='48' text-anchor='middle' fill='%23666'%3E%E2%99%AB%3C/text%3E%3C/svg%3E" alt="Cover">
+      </div>
+      <div id="title" class="song-title">ยังไม่ได้เลือกเพลง</div>
+      <div id="status" class="status-text">ค้นหาและกดเลือกเพลงเพื่อเริ่มเล่นอัตโนมัติ</div>
+      <div class="controls">
+        <button class="btn-ctrl" id="prevBtn" aria-label="เพลงก่อนหน้า" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 5h2.2v14H6z"/><path fill="currentColor" d="M19 6.2v11.6a.8.8 0 0 1-1.24.67L9.6 12.67a.8.8 0 0 1 0-1.34l8.16-5.8A.8.8 0 0 1 19 6.2z"/></svg></button>
+        <button class="btn-ctrl btn-main" id="playBtn" aria-label="เล่น" disabled><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.8-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2" fill="currentColor"/></svg><span class="spin" aria-hidden="true"></span></button>
+        <button class="btn-ctrl" id="nextBtn" aria-label="เพลงถัดไป" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.8 5H18v14h-2.2z"/><path fill="currentColor" d="M5 6.2v11.6a.8.8 0 0 0 1.24.67l8.16-5.8a.8.8 0 0 0 0-1.34L6.24 5.53A.8.8 0 0 0 5 6.2z"/></svg></button>
+      </div>
+      <div class="seek-row">
+        <span class="time" id="curTime">0:00</span>
+        <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" disabled aria-label="ตำแหน่งเพลง">
+        <span class="time" id="durTime">--:--</span>
+      </div>
+      <audio id="audioPlayer" playsinline preload="auto"></audio>
+      <button class="btn-fix" id="fixAudioBtn" type="button">🔊 ไม่มีเสียง? กดเชื่อมต่อเสียงใหม่</button>
+    </div>
+
+    <div class="section-title">🔍 ผลการค้นหา</div>
+    <div id="searchResults" class="list-container">
+      <div class="empty-note">ไม่มีรายการค้นหา</div>
+    </div>
+
+    <div class="section-title">📻 เพลงถัดไปเล่นอัตโนมัติ (Autoplay)</div>
+    <div id="queueList" class="list-container">
+      <div class="empty-note">เลือกเพลงเพื่อเริ่มคิวอัตโนมัติ</div>
+    </div>
+
+    <button class="btn-close" id="closeBtn">❌ ปิดหน้าต่าง</button>
+  </div>
+
+  <script>
+    const MAX_SKIP_ON_ERROR = 3;
+    const FALLBACK_QUERY = 'เพลงฮิต';
+    const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+    const DEFAULT_FAVICON = 'https://cdn-icons-png.flaticon.com/512/3844/3844724.png';
+
+    let currentSong = null;
+    let autoQueue = [];
+    let history = [];
+    let searchResults = [];
+    let playedHistory = new Set();
+    let playToken = 0; // เพิ่มทุกครั้งที่เปลี่ยนเพลง ใช้ทิ้งผลของ request เก่าที่ตอบช้า
+    let consecutiveErrors = 0;
+
+    // กู้เสียงหลังหยุดจากนอกหน้าเว็บ (บับเบิลที่ย่อ / แถบแจ้งเตือน / หูฟังเสียบ-ถอด)
+    // WebView มักค้างสถานะ "กำลังเล่น" แต่ไม่มีเสียงออก ต้องปลด src แล้วต่อใหม่ที่ตำแหน่งเดิม
+    const IN_PAGE_GESTURE_MS = 1500;
+    const SRC_SWITCH_IGNORE_MS = 600;
+    let needsReattach = false;
+    let reattaching = false;
+    let lastPageAudioTouch = 0;
+    let lastSrcChange = 0;
+    let advancingToken = -1; // กันสั่งเล่นเพลงถัดไปซ้ำจาก timeupdate + ended
+    let seeking = false;
+
+    const audio = document.getElementById('audioPlayer');
+    const statusEl = document.getElementById('status');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const playBtn = document.getElementById('playBtn');
+    const seekBar = document.getElementById('seekBar');
+    const curTimeEl = document.getElementById('curTime');
+    const durTimeEl = document.getElementById('durTime');
+
+    function esc(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // สร้าง URL รูปปกจาก videoId เอง (ไม่เชื่อ thumbnail จากเซิร์ฟเวอร์/URL ภายนอก)
+    function thumbUrl(song) {
+      return VIDEO_ID_RE.test(song.videoId) ? `https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg` : '';
+    }
+
+    function setStatus(text, isError = false) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('error', isError);
+    }
+
+    function getParams() {
+      const urlParams = new URLSearchParams(window.location.search);
+      let q = urlParams.get('q');
+      let v = urlParams.get('v');
+
+      if (urlParams.has('liff.state')) {
+        const stateStr = decodeURIComponent(urlParams.get('liff.state'));
+        const stateParams = new URLSearchParams(stateStr.startsWith('?') ? stateStr : '?' + stateStr);
+        if (!q) q = stateParams.get('q');
+        if (!v) v = stateParams.get('v');
+      }
+      return { q, v };
+    }
+
+    const { q: initialQ, v: initialV } = getParams();
+
+    function updateControls() {
+      prevBtn.disabled = history.length === 0;
+      nextBtn.disabled = !currentSong;
+      playBtn.disabled = !currentSong;
+    }
+
+    // MediaSession: ควบคุมเพลงบน Notification Bar / Lock Screen
+    function updateMediaSession(song) {
+      if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+      const art = thumbUrl(song);
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: song.title,
+        artist: song.channelTitle || 'LINE Music Player',
+        album: 'LINE OA Music',
+        artwork: art ? [
+          { src: art, sizes: '512x512', type: 'image/jpeg' },
+          { src: art, sizes: '192x192', type: 'image/jpeg' },
+        ] : [],
+      });
+    }
+
+    if ('mediaSession' in navigator) {
+      const handlers = {
+        play: () => (needsReattach ? reattachPlayback(true) : audio.play()),
+        pause: () => { needsReattach = true; audio.pause(); },
+        nexttrack: () => playNext(),
+        previoustrack: () => playPrev(),
+      };
+      for (const [action, fn] of Object.entries(handlers)) {
+        try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) { /* บาง WebView ไม่รองรับบาง action */ }
+      }
+    }
+
+    async function playNext() {
+      if (autoQueue.length > 0) return playSong(autoQueue.shift());
+      if (!currentSong) return;
+      const token = playToken;
+      setStatus('📻 กำลังหาเพลงถัดไป...');
+      await fetchAutoQueue(currentSong, token);
+      if (token !== playToken) return;
+      if (autoQueue.length > 0) return playSong(autoQueue.shift());
+      setStatus('ไม่พบเพลงถัดไป ลองค้นหาเพลงใหม่', true);
+    }
+
+    async function playPrev() {
+      const prev = history.pop();
+      if (!prev) return;
+      if (currentSong) autoQueue.unshift(currentSong);
+      await playSong(prev, { fromHistory: true });
+    }
+
+    function advance() {
+      if (advancingToken === playToken) return;
+      advancingToken = playToken;
+      playNext();
+    }
+
+    audio.addEventListener('ended', advance);
+
+    /* ---------- เวลา/แถบเลื่อน: ใช้ความยาวจริงจาก yt-dlp ไม่เชื่อ audio.duration ---------- */
+    // เบราว์เซอร์บางตัวเดาความยาวไฟล์ DASH m4a จากขนาดไฟล์ ทำให้เพี้ยนเป็นเกือบเท่าตัว
+    function fmtTime(sec) {
+      const total = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+      return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    function trackDuration() {
+      if (currentSong && currentSong.duration > 0) return currentSong.duration;
+      return Number.isFinite(audio.duration) ? audio.duration : 0;
+    }
+
+    function renderTime() {
+      const dur = trackDuration();
+      const raw = audio.currentTime || 0;
+      const cur = dur ? Math.min(raw, dur) : raw;
+      curTimeEl.textContent = fmtTime(cur);
+      durTimeEl.textContent = dur ? fmtTime(dur) : '--:--';
+      seekBar.disabled = !dur;
+      if (!seeking) seekBar.value = dur ? String(Math.round((cur / dur) * 1000)) : '0';
+      if (dur && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) {
+        try {
+          navigator.mediaSession.setPositionState({ duration: dur, position: cur, playbackRate: audio.playbackRate || 1 });
+        } catch (_) { /* บาง WebView ไม่รองรับ */ }
+      }
+    }
+
+    function syncPlayBtn() {
+      playBtn.classList.toggle('is-playing', !audio.paused);
+      playBtn.setAttribute('aria-label', audio.paused ? 'เล่น' : 'หยุดชั่วคราว');
+    }
+
+    audio.addEventListener('timeupdate', () => {
+      renderTime();
+      // ถ้าเล่นถึงความยาวจริงแล้ว ไม่ต้องรอ ended (ไฟล์ที่เบราว์เซอร์เดาความยาวผิดอาจไม่ยิง ended)
+      const knownDur = currentSong && currentSong.duration;
+      if (knownDur && audio.currentTime >= knownDur - 0.4) advance();
+    });
+    audio.addEventListener('loadedmetadata', renderTime);
+    audio.addEventListener('durationchange', renderTime);
+    ['play', 'pause', 'playing', 'emptied'].forEach((ev) => audio.addEventListener(ev, syncPlayBtn));
+    ['playing', 'pause', 'error', 'ended'].forEach((ev) => audio.addEventListener(ev, () => playBtn.classList.remove('is-loading')));
+    audio.addEventListener('waiting', () => { if (!audio.paused) playBtn.classList.add('is-loading'); });
+
+    seekBar.addEventListener('input', () => {
+      seeking = true;
+      const dur = trackDuration();
+      if (dur) curTimeEl.textContent = fmtTime((Number(seekBar.value) / 1000) * dur);
+    });
+    seekBar.addEventListener('change', () => {
+      const dur = trackDuration();
+      seeking = false;
+      if (!dur) return;
+      try { audio.currentTime = (Number(seekBar.value) / 1000) * dur; } catch (_) { /* seek ไม่ได้ */ }
+    });
+
+    playBtn.addEventListener('click', () => {
+      lastPageAudioTouch = Date.now();
+      if (!audio.getAttribute('src')) return;
+      if (audio.paused) audio.play().catch(() => {});
+      else audio.pause();
+    });
+
+    // ลิงก์ ?v= ไม่มีข้อมูลความยาวมาด้วย ขอจากเซิร์ฟเวอร์
+    async function fetchDuration(song, token) {
+      try {
+        const res = await fetch(`/api/duration?v=${encodeURIComponent(song.videoId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok && data.duration > 0 && token === playToken) {
+          song.duration = data.duration;
+          renderTime();
+        }
+      } catch (_) { /* ใช้ค่าจากเบราว์เซอร์แทน */ }
+    }
+
+    async function reattachPlayback(autoplay = true) {
+      const src = audio.getAttribute('src');
+      if (!src || reattaching) return;
+      reattaching = true;
+      needsReattach = false;
+      const token = playToken;
+      const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      setStatus('🔄 กำลังเชื่อมต่อเสียงใหม่...');
+
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load(); // ปล่อย audio sink เดิมทิ้งจริง ๆ
+      lastSrcChange = Date.now();
+
+      const restorePosition = () => {
+        audio.removeEventListener('loadedmetadata', restorePosition);
+        try {
+          const limit = Number.isFinite(audio.duration) ? audio.duration - 1 : Infinity;
+          if (resumeAt > 0 && resumeAt < limit) audio.currentTime = resumeAt;
+        } catch (_) { /* seek ไม่ได้ก็เริ่มจากต้นเพลง */ }
+      };
+      audio.addEventListener('loadedmetadata', restorePosition);
+
+      audio.src = src;
+      audio.load();
+      try {
+        if (autoplay) await audio.play();
+      } catch (err) {
+        if (err && err.name !== 'AbortError' && token === playToken) setStatus('▶️ กดปุ่มเล่นเพื่อฟังเสียง');
+      } finally {
+        reattaching = false;
+      }
+    }
+
+    // เก็บเวลาที่ผู้ใช้แตะตัวเล่นในหน้านี้ เพื่อแยก "กดหยุดในหน้า" ออกจาก "ระบบสั่งหยุด"
+    [playBtn, seekBar].forEach((el) => {
+      ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach((ev) => {
+        el.addEventListener(ev, () => { lastPageAudioTouch = Date.now(); }, { passive: true, capture: true });
+      });
+    });
+
+    audio.addEventListener('pause', () => {
+      if (reattaching || audio.ended || !audio.getAttribute('src')) return;
+      if (Date.now() - lastSrcChange < SRC_SWITCH_IGNORE_MS) return;
+      const pausedInPage = Date.now() - lastPageAudioTouch < IN_PAGE_GESTURE_MS && !document.hidden;
+      if (!pausedInPage) needsReattach = true;
+    });
+
+    audio.addEventListener('play', () => {
+      if (needsReattach && !reattaching) reattachPlayback(true);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && audio.paused && audio.getAttribute('src')) needsReattach = true;
+    });
+
+    // หูฟังเสียบ/ถอด: เส้นทางเสียงเปลี่ยน ต้องต่อ sink ใหม่ (debounce กัน event ยิงรัว)
+    let deviceChangeTimer = null;
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        clearTimeout(deviceChangeTimer);
+        deviceChangeTimer = setTimeout(() => {
+          if (!audio.getAttribute('src') || audio.ended) return;
+          if (audio.paused) needsReattach = true;
+          else reattachPlayback(true);
+        }, 400);
+      });
+    }
+
+    document.getElementById('fixAudioBtn').addEventListener('click', () => reattachPlayback(true));
+
+    audio.addEventListener('playing', () => {
+      consecutiveErrors = 0;
+      setStatus('🎵 กำลังเล่นเสียง...');
+    });
+
+    audio.addEventListener('waiting', () => {
+      if (currentSong) setStatus('⏳ กำลังบัฟเฟอร์...');
+    });
+
+    // สตรีมล้มเหลว: แจ้งผู้ใช้ แล้วข้ามไปเพลงถัดไป (ไม่เกิน MAX_SKIP_ON_ERROR เพลงติดกัน)
+    audio.addEventListener('error', () => {
+      if (!currentSong || !audio.getAttribute('src')) return;
+      consecutiveErrors += 1;
+      if (consecutiveErrors > MAX_SKIP_ON_ERROR) {
+        setStatus('❌ เล่นไม่ได้หลายเพลงติดกัน ลองค้นหาเพลงใหม่', true);
+        return;
+      }
+      setStatus('❌ เพลงนี้เล่นไม่ได้ กำลังข้ามไปเพลงถัดไป...', true);
+      const failedToken = playToken;
+      setTimeout(() => { if (failedToken === playToken) playNext(); }, 800);
+    });
+
+    async function playSong(song, { fromHistory = false } = {}) {
+      if (currentSong && !fromHistory) history.push(currentSong);
+      if (history.length > 30) history.shift();
+
+      currentSong = song;
+      playedHistory.add(song.videoId);
+      const token = ++playToken;
+      const thumb = thumbUrl(song);
+
+      document.getElementById('title').textContent = song.title;
+      document.getElementById('cover').src = thumb;
+      setStatus('⚡ กำลังโหลดสตรีมเสียง...');
+
+      // เปลี่ยนรูป Favicon บนปุ่มย่อวงกลมลอยของ LINE เป็นรูปปกเพลงที่กำลังเล่น
+      const favicon = document.getElementById('favicon');
+      if (favicon) favicon.href = thumb || DEFAULT_FAVICON;
+
+      updateMediaSession(song);
+      updateControls();
+
+      lastSrcChange = Date.now();
+      needsReattach = false;
+      audio.src = `/api/stream?v=${encodeURIComponent(song.videoId)}`;
+      audio.load();
+      renderTime();
+      syncPlayBtn();
+      playBtn.classList.add('is-loading');
+      if (!song.duration) fetchDuration(song, token);
+
+      const playPromise = audio.play();
+      if (playPromise !== undefined) {
+        playPromise.catch((err) => {
+          if (err && err.name === 'AbortError') return; // ถูกสั่งเปลี่ยนเพลงทับ
+          if (token === playToken) setStatus('▶️ กดปุ่มเล่นเพื่อฟังเสียง');
+        });
+      }
+
+      renderQueue();
+      fetchAutoQueue(song, token);
+    }
+
+    async function fetchRelated(song) {
+      const res = await fetch(`/api/related?title=${encodeURIComponent(song.title)}&v=${encodeURIComponent(song.videoId)}`);
+      if (!res.ok) throw new Error(`related ${res.status}`);
+      const data = await res.json();
+      return data.ok && Array.isArray(data.results) ? data.results : [];
+    }
+
+    async function fetchFallback() {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(FALLBACK_QUERY)}`);
+      if (!res.ok) throw new Error(`search ${res.status}`);
+      const data = await res.json();
+      return data.ok && Array.isArray(data.results) ? data.results : [];
+    }
+
+    // token กัน race: ถ้าผู้ใช้เปลี่ยนเพลงระหว่างรอ ผลลัพธ์ของเพลงเก่าจะถูกทิ้ง
+    async function fetchAutoQueue(song, token) {
+      try {
+        let fresh = (await fetchRelated(song)).filter((s) => !playedHistory.has(s.videoId));
+        if (token !== playToken) return;
+
+        if (fresh.length === 0) {
+          fresh = (await fetchFallback()).filter((s) => !playedHistory.has(s.videoId));
+          if (token !== playToken) return;
+        }
+
+        autoQueue = fresh;
+        renderQueue();
+      } catch (err) {
+        console.error('Fetch related error:', err);
+        if (token === playToken) renderQueue();
+      }
+    }
+
+    function songCardHtml(song, label, action, buttonText) {
+      return `
+        <div class="item-card" data-action="${action}">
+          <img class="item-thumb" src="${esc(thumbUrl(song))}" alt="" loading="lazy">
+          <div class="item-info">
+            <div class="item-title">${label}${esc(song.title)}</div>
+            <div class="item-channel">${esc(song.channelTitle)}</div>
+          </div>
+          <button class="btn-sm btn-play-now" type="button">${buttonText}</button>
+        </div>`;
+    }
+
+    function renderQueue() {
+      const queueContainer = document.getElementById('queueList');
+      if (autoQueue.length === 0) {
+        queueContainer.innerHTML = `<div class="empty-note">${currentSong ? 'ไม่มีเพลงถัดไป' : 'เลือกเพลงเพื่อเริ่มคิวอัตโนมัติ'}</div>`;
+        return;
+      }
+      queueContainer.innerHTML = autoQueue
+        .slice(0, 5)
+        .map((song, idx) => songCardHtml(song, `${idx + 1}. `, `queue:${idx}`, 'เล่นเลย'))
+        .join('');
+    }
+
+    function playFromQueue(index) {
+      if (autoQueue[index]) {
+        const selected = autoQueue.splice(index, 1)[0];
+        playSong(selected);
+      }
+    }
+
+    function playFromSearch(index) {
+      if (searchResults[index]) playSong(searchResults[index]);
+    }
+
+    async function onSearch() {
+      const query = document.getElementById('searchInput').value.trim();
+      if (!query) return;
+
+      const resultsContainer = document.getElementById('searchResults');
+      resultsContainer.innerHTML = '<div class="empty-note">⏳ กำลังค้นหา...</div>';
+
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+        if (res.status === 429) {
+          resultsContainer.innerHTML = '<div class="empty-note" style="color:#e53935">ค้นหาถี่เกินไป รอสักครู่แล้วลองใหม่</div>';
+          return;
+        }
+        const data = await res.json();
+
+        if (!data.ok || !data.results || !data.results.length) {
+          resultsContainer.innerHTML = '<div class="empty-note">ไม่พบผลการค้นหา</div>';
+          return;
+        }
+
+        searchResults = data.results;
+        resultsContainer.innerHTML = searchResults
+          .map((song, idx) => songCardHtml(song, '', `search:${idx}`, 'เล่นเพลงนี้'))
+          .join('');
+      } catch (err) {
+        resultsContainer.innerHTML = '<div class="empty-note" style="color:#e53935">ค้นหาไม่สำเร็จ</div>';
+      }
+    }
+
+    // event delegation แทน inline onclick (ไม่ต้องยัดข้อมูลเพลงลงใน attribute)
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('.item-card[data-action]');
+      if (!card) return;
+      const [kind, idx] = card.dataset.action.split(':');
+      if (kind === 'queue') playFromQueue(Number(idx));
+      else if (kind === 'search') playFromSearch(Number(idx));
+    });
+
+    document.getElementById('searchBtn').addEventListener('click', onSearch);
+    document.getElementById('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') onSearch();
+    });
+    prevBtn.addEventListener('click', playPrev);
+    nextBtn.addEventListener('click', playNext);
+    document.getElementById('closeBtn').addEventListener('click', closeLiff);
+
+    async function initLiff() {
+      try {
+        // liffId มาจากเซิร์ฟเวอร์ เพราะลิงก์ liff.line.me/{id} ไม่ได้พก liffId มาใน query
+        const res = await fetch('/api/config');
+        const conf = res.ok ? await res.json() : null;
+        if (conf && conf.liffId && typeof liff !== 'undefined') {
+          await liff.init({ liffId: conf.liffId });
+        }
+      } catch (err) {
+        console.error('LIFF Init Error:', err);
+      }
+
+      if (initialQ) {
+        document.getElementById('searchInput').value = initialQ;
+        onSearch();
+      } else if (initialV && VIDEO_ID_RE.test(initialV)) {
+        playSong({ videoId: initialV, title: 'เพลงจากลิงก์', channelTitle: 'YouTube' });
+      }
+    }
+    initLiff();
+
+    function closeLiff() {
+      try {
+        if (typeof liff !== 'undefined' && liff.isInClient()) {
+          liff.closeWindow();
+          return;
+        }
+      } catch (_) { /* liff ยังไม่ init */ }
+      window.close();
+    }
+  </script>
+</body>
+</html>

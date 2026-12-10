@@ -7,12 +7,31 @@ const flex = require('./flex');
 const slip = require('./slip');
 
 const OPEN_STATUSES = ['pending', 'slip_received', 'rejected'];
+const BROADCAST_MAX_CHARS = 4500; // LINE จำกัดข้อความละ 5000 ตัวอักษร
+const BROADCAST_TTL_MS = 10 * 60 * 1000; // ข้อความรอยืนยันหมดอายุใน 10 นาที
+const MULTICAST_CHUNK = 500; // LINE multicast รับได้สูงสุด 500 userId ต่อครั้ง
+const MUSIC_QUERY_MAX_CHARS = 50; // ตัดคำค้นก่อนใส่ลิงก์ ปุ่ม Flex รับ URI ได้ไม่เกิน 1000 ตัวอักษร
+const MUSIC_URI_MAX_CHARS = 900; // เผื่อพื้นที่ไว้ให้ liff.line.me/{id}?q=
+const MUSIC_TRIGGER_RE = /^(ขอเพลง|เปิดเพลง|เล่นเพลง|yt(?=\s|$))\s*/i; // yt ต้องเป็นคำเดี่ยว ไม่ชน "ytabc"
 
-function createHandlers({ client, store, cfg, qr, logger = console }) {
+// ตัดคำค้นตามจำนวนอักขระจริง (ไม่หั่นกลาง surrogate pair) แล้วลดลงจนลิงก์ไม่เกินลิมิตของ LINE
+function buildMusicUrl(liffId, rawQuery) {
+  const base = `https://liff.line.me/${liffId}`;
+  let chars = Array.from(rawQuery.replace(/\s+/g, ' ').trim()).slice(0, MUSIC_QUERY_MAX_CHARS);
+  while (chars.length > 0) {
+    const url = `${base}?q=${encodeURIComponent(chars.join(''))}`;
+    if (url.length <= MUSIC_URI_MAX_CHARS) return { url, query: chars.join('') };
+    chars = chars.slice(0, Math.max(0, chars.length - 5));
+  }
+  return { url: base, query: '' };
+}
+
+function createHandlers({ client, store, cfg, qr, slipImages, logger = console }) {
   const seenEvents = new Map(); // webhookEventId -> เวลา
   const rateState = new Map(); // userId -> { times: [], warned }
   const throttles = new Map(); // key -> เวลา
   const recentOrders = new Map(); // `${userId}:${minutes}` -> { orderId, ts }
+  const pendingBroadcasts = new Map(); // adminUserId -> { id, message, ts }
 
   const isAdmin = (userId) => cfg.adminUserIds.includes(userId);
 
@@ -22,6 +41,7 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
     for (const [k, t] of seenEvents) if (now - t > 10 * 60 * 1000) seenEvents.delete(k);
     for (const [k, t] of throttles) if (now - t > 60 * 60 * 1000) throttles.delete(k);
     for (const [k, v] of recentOrders) if (now - v.ts > 5 * 60 * 1000) recentOrders.delete(k);
+    for (const [k, v] of pendingBroadcasts) if (now - v.ts > BROADCAST_TTL_MS) pendingBroadcasts.delete(k);
     for (const [k, v] of rateState) if (!v.times.some((t) => now - t < 60 * 1000)) rateState.delete(k);
   }, 5 * 60 * 1000);
   if (cleaner.unref) cleaner.unref();
@@ -196,12 +216,13 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
 
   // ตรวจสลิปอัตโนมัติ คืน { paid: true } เมื่อยืนยันชำระให้แล้ว
   // หรือ { paid: false, reason } เมื่อต้องให้แอดมินตรวจเอง (reason ว่าง = ไม่ได้เปิดระบบนี้)
-  async function tryAutoVerify(ctx, order) {
+  // image = Buffer รูปที่ดึงจาก LINE มาแล้วใน onSlip (ดึงครั้งเดียวใช้ร่วมกัน)
+  async function tryAutoVerify(ctx, order, image) {
     if (!slip.isConfigured(cfg)) return { paid: false };
+    if (!image) return { paid: false, reason: 'ดึงรูปสลิปจาก LINE ไม่ได้' };
 
     let result;
     try {
-      const image = await slip.downloadLineImage(ctx.event.message.id, cfg.line.channelAccessToken);
       const qrData = await slip.decodeQrFromBuffer(image);
       if (!qrData) return { paid: false, reason: 'อ่าน QR บนรูปไม่ได้ (อาจไม่ใช่สลิป หรือรูปไม่ชัด)' };
       result = await slip.verifySlip(qrData, cfg, { amount: order.amount });
@@ -243,14 +264,24 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
     const customer = await ensureCustomer(ctx.userId);
     const order = store.latestOrderForUser(ctx.userId, OPEN_STATUSES);
 
+    // ดึงรูปจาก LINE ครั้งเดียว ใช้ทั้งตรวจ SlipOK และส่งให้แอดมิน
+    let image = null;
+    try {
+      image = await slip.downloadLineImage(ctx.event.message.id, cfg.line.channelAccessToken);
+    } catch (err) {
+      logger.error('[slip] ดึงรูปจาก LINE ไม่สำเร็จ:', err?.message || err);
+    }
+
     if (order) {
-      const auto = await tryAutoVerify(ctx, order);
+      const auto = await tryAutoVerify(ctx, order, image);
       if (auto.paid) return;
 
       await store.updateOrder(order.orderId, { status: 'slip_received', slipAt: nowTH() });
       await ctx.reply(flex.slipReceived(order));
       if (!throttled(`slip:${ctx.userId}`, 60 * 1000)) {
         const messages = [flex.adminSlip({ order, customer })];
+        const imgMsg = await slipImages.save(image);
+        if (imgMsg) messages.unshift(imgMsg);
         if (auto.reason) {
           messages.unshift({
             type: 'text',
@@ -262,10 +293,13 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
     } else {
       await ctx.reply(flex.slipNoOrder(cfg.adminUrl));
       if (!throttled(`slip-none:${ctx.userId}`, 5 * 60 * 1000)) {
-        await notifyAdmins({
+        const messages = [{
           type: 'text',
           text: `📷 ${customer.displayName || ctx.userId} ส่งรูปมา แต่ไม่มีออเดอร์ค้างชำระ\n(ตรวจในแชท LINE OA)`,
-        });
+        }];
+        const imgMsg = await slipImages.save(image);
+        if (imgMsg) messages.push(imgMsg);
+        await notifyAdmins(messages);
       }
     }
   }
@@ -323,6 +357,70 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
     });
   }
 
+  /* ---------- ประกาศ (broadcast) ---------- */
+  // ผู้รับ: ถ้าเปิด REQUIRE_APPROVAL ส่งเฉพาะ approved, ถ้าปิดส่งทุกคนที่ไม่ถูกระงับ
+  function broadcastRecipients() {
+    const list = cfg.requireApproval
+      ? store.listCustomers(['approved'])
+      : store.listCustomers().filter((c) => c.status !== 'revoked');
+    return [...new Set(list.map((c) => c.userId).filter(Boolean))];
+  }
+
+  async function startBroadcast(ctx, message) {
+    if (!message) {
+      return ctx.reply({ type: 'text', text: 'ใช้: /broadcast <ข้อความ>\nเช่น /broadcast วันนี้ปิดรับดันฟีดตั้งแต่ 22:00 ครับ' });
+    }
+    if (message.length > BROADCAST_MAX_CHARS) {
+      return ctx.reply({ type: 'text', text: `ข้อความยาวเกินไป (${message.length}/${BROADCAST_MAX_CHARS} ตัวอักษร)` });
+    }
+    const count = broadcastRecipients().length;
+    if (count === 0) {
+      const by = {};
+      store.listCustomers().forEach((c) => { by[c.status || '(ว่าง)'] = (by[c.status || '(ว่าง)'] || 0) + 1; });
+      const summary = Object.entries(by).map(([k, v]) => `${k}: ${v}`).join(', ') || 'ไม่มีลูกค้าในระบบเลย';
+      return ctx.reply({
+        type: 'text',
+        text: `ยังไม่มีลูกค้าที่จะส่งประกาศถึง\nREQUIRE_APPROVAL=${cfg.requireApproval ? 'เปิด (ส่งเฉพาะ approved)' : 'ปิด'}\nลูกค้าในระบบตามสถานะ: ${summary}`,
+      });
+    }
+
+    const id = Date.now().toString(36);
+    pendingBroadcasts.set(ctx.userId, { id, message, ts: Date.now() });
+    return ctx.reply(flex.broadcastPreview({ id, message, count }));
+  }
+
+  async function sendBroadcast(ctx, id) {
+    const p = pendingBroadcasts.get(ctx.userId);
+    if (!p || p.id !== id || Date.now() - p.ts > BROADCAST_TTL_MS) {
+      return ctx.reply({ type: 'text', text: 'ประกาศนี้หมดอายุหรือถูกส่ง/ยกเลิกไปแล้ว พิมพ์ /broadcast ใหม่อีกครั้ง' });
+    }
+    pendingBroadcasts.delete(ctx.userId); // ลบก่อนส่ง กันกดปุ่มซ้ำแล้วส่งสองรอบ
+
+    const recipients = broadcastRecipients();
+    let sent = 0;
+    let failed = 0;
+    for (let i = 0; i < recipients.length; i += MULTICAST_CHUNK) {
+      const chunk = recipients.slice(i, i + MULTICAST_CHUNK);
+      try {
+        await client.multicast({ to: chunk, messages: [{ type: 'text', text: p.message }] });
+        sent += chunk.length;
+      } catch (err) {
+        failed += chunk.length;
+        logger.error('[broadcast] ส่งชุดที่', i / MULTICAST_CHUNK + 1, 'ไม่สำเร็จ:', err?.body || err?.message || err);
+      }
+    }
+
+    const report = {
+      type: 'text',
+      text: `📢 ส่งประกาศเสร็จแล้ว\nสำเร็จ ${sent} คน${failed ? `\n⚠ ล้มเหลว ${failed} คน (ดู log เซิร์ฟเวอร์)` : ''}`,
+    };
+    try {
+      await ctx.reply(report); // ถ้าส่งนานจน reply token หมดอายุ ให้ push แทน
+    } catch (_) {
+      await push(ctx.userId, report);
+    }
+  }
+
   async function adminCommand(ctx, textIn) {
     const [cmd, ...args] = textIn.split(/\s+/);
     switch (cmd.toLowerCase()) {
@@ -336,6 +434,9 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
         );
         return ctx.reply({ type: 'text', text: `รายการค้าง (ล่าสุด ${list.length})\n${lines.join('\n')}` });
       }
+      case '/broadcast':
+        // ใช้ข้อความดิบหลังคำสั่ง (คงบรรทัดใหม่/ช่องว่าง) ไม่ใช้ args ที่ถูกตัดคำแล้ว
+        return startBroadcast(ctx, textIn.slice(cmd.length).trim());
       case '/approve':
         if (!args[0]) return ctx.reply({ type: 'text', text: 'ใช้: /approve <userId> [THLiveID]' });
         return approveUser(ctx, args[0], args[1]);
@@ -369,12 +470,66 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
       return ctx.reply({ type: 'text', text: 'ส่งข้อความถี่เกินไปครับ รอสักครู่แล้วลองใหม่นะครับ 🙏' });
     }
 
+    // 1. ปุ่มริชเมนูช่อง 3: "ขอเพลง" (หรือพิมพ์ขอเพลง/เปิดเพลง/yt)
+    if (MUSIC_TRIGGER_RE.test(userText)) {
+      if (!cfg.line.liffId) {
+        logger.error('[music] ไม่ได้ตั้งค่า LIFF_ID จึงสร้างลิงก์เครื่องเล่นเพลงไม่ได้');
+        return ctx.reply({ type: 'text', text: 'ระบบฟังเพลงยังไม่พร้อมใช้งานครับ กรุณาแจ้งแอดมิน 🙏' });
+      }
+      const { url: liffUrl, query } = buildMusicUrl(cfg.line.liffId, userText.replace(MUSIC_TRIGGER_RE, ''));
+
+      return ctx.reply({
+        type: 'flex',
+        altText: '🎵 เครื่องเล่นเพลง YouTube',
+        contents: {
+          type: 'bubble',
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            contents: [
+              { type: 'text', text: '🎵 เครื่องเล่นเพลง YouTube', weight: 'bold', size: 'lg', color: '#00B900' },
+              { type: 'text', text: query ? `ค้นหา: "${query}"` : 'เปิดเครื่องเล่นเพลงเพื่อค้นหาและฟังเพลง', size: 'sm', color: '#888888', margin: 'xs', wrap: true },
+            ],
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            contents: [
+              {
+                type: 'button',
+                style: 'primary',
+                color: '#00B900',
+                height: 'sm',
+                action: {
+                  type: 'uri',
+                  label: '🎧 เปิดเครื่องเล่นเพลง (LIFF)',
+                  uri: liffUrl,
+                },
+              },
+            ],
+          },
+        },
+      });
+    }
+
+    // 2. ปุ่มริชเมนูช่อง 1 & 2: "วิธีใช้งาน"
     if (userText === 'วิธีใช้งาน') return ctx.reply(flex.instruction(cfg.adminUrl));
+
+    // 3. ปุ่มริชเมนูช่อง 4: "ติดต่อแอดมิน"
+    if (userText === 'ติดต่อแอดมิน') {
+      return ctx.reply({
+        type: 'text',
+        text: '📞 ติดต่อแอดมิน\n\nสามารถพิมพ์ข้อความหรือสอบถามเรื่องที่ต้องการทิ้งไว้ในแชทนี้ได้เลยครับ แอดมินจะรีบมาตอบกลับโดยเร็วที่สุดครับ 🙏',
+      });
+    }
+
+    // 4. คำสั่งเช็คราคา/อัตราค่าบริการเดิม
     if (userText === 'ราคา' || userText === 'อัตราค่าบริการ') {
       const customer = store.getCustomer(ctx.userId);
       return ctx.reply(flex.welcome(cfg.adminUrl, resolveRates(customer, cfg.rates)));
     }
 
+    // 5. ระบบถอดค่าเวลาสั่งจอง / QR Code เดิม
     const parsed = parseDuration(userText, { maxMinutes: cfg.maxMinutes });
     switch (parsed.type) {
       case 'none':
@@ -394,8 +549,27 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
     const params = new URLSearchParams(ctx.event.postback?.data || '');
     const a = params.get('a');
 
+    // --- เพิ่มการจัดการ Postback จาก Rich Menu ---
+    if (a === 'menu_yt') {
+      return ctx.reply({
+        type: 'text',
+        text: '🎵 ระบบฟังเพลง YouTube\nพิมพ์ "ขอเพลง <ชื่อเพลง>" ได้เลยครับ เช่น:\nขอเพลง ความฝันกับจักรวาล',
+      });
+    }
+    if (a === 'menu_qr') {
+      const customer = store.getCustomer(ctx.userId);
+      return ctx.reply(flex.welcome(cfg.adminUrl, resolveRates(customer, cfg.rates)));
+    }
+
     // action ของแอดมิน: ตรวจสิทธิ์ก่อนเสมอ (ในกลุ่มก็ตรวจที่ userId คนกด)
     if (a === 'paid' || a === 'reject') return adminReview(ctx, a, params.get('o'));
+    if (a === 'bc_send' || a === 'bc_cancel') {
+      if (!isAdmin(ctx.userId)) return;
+      if (a === 'bc_send') return sendBroadcast(ctx, params.get('b'));
+      const p = pendingBroadcasts.get(ctx.userId);
+      if (p && p.id === params.get('b')) pendingBroadcasts.delete(ctx.userId);
+      return ctx.reply({ type: 'text', text: 'ยกเลิกประกาศแล้ว' });
+    }
     if (a === 'approve_user') {
       if (!isAdmin(ctx.userId)) return;
       return approveUser(ctx, params.get('u'));
@@ -432,7 +606,7 @@ function createHandlers({ client, store, cfg, qr, logger = console }) {
   }
 
   // เรียกจาก webhook: ห้ามโยน error ออกไป และไม่ประมวลผลซ้ำเมื่อ LINE ส่ง event เดิมมาอีก
- async function handleEvent(event) {
+  async function handleEvent(event) {
     const id = event.webhookEventId;
     if (id) {
       if (seenEvents.has(id)) return;

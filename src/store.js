@@ -66,6 +66,12 @@ class BaseStore {
     return null;
   }
 
+  // statuses ว่าง/ไม่ระบุ = ทุกสถานะ
+  listCustomers(statuses) {
+    const all = [...this.customers.values()];
+    return statuses && statuses.length ? all.filter((c) => statuses.includes(c.status)) : all;
+  }
+
   listOrders(statuses, limit = 10) {
     return this.orders.filter((o) => statuses.includes(o.status)).slice(-limit).reverse();
   }

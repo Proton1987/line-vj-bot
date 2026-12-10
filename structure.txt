@@ -1,0 +1,36 @@
+Folder PATH listing for volume ? ??????_BACKUP
+Volume serial number is 42A5-098F
+D:.
+|   .dockerignore
+|   .env
+|   .env.example
+|   .gitignore
+|   Dockerfile
+|   env.txt
+|   fly.toml
+|   index.js
+|   package-lock.json
+|   package.json
+|   README.md
+|   structure.txt
+|   ????.txt
+|   
++---.github
+|   \---workflows
+|           fly-deploy.yml
+|           
++---src
+|       config.js
+|       flex.js
+|       handlers.js
+|       parseTime.js
+|       pricing.js
+|       qr.js
+|       slip.js
+|       slipImage.js
+|       store.js
+|       
+\---test
+        flow.test.js
+        parse.test.js
+        

@@ -30,7 +30,9 @@ const cfg = {
   line: {
     channelAccessToken: env('LINE_CHANNEL_ACCESS_TOKEN'),
     channelSecret: env('LINE_CHANNEL_SECRET'),
+    liffId: env('LINE_LIFF_ID', ''),
   },
+  youtubeApiKey: env('YOUTUBE_API_KEY', ''),
 
   // เก็บเฉพาะตัวเลข (รองรับพิมพ์ 081-234-5678)
   promptpayId: env('PROMPTPAY_NUMBER').replace(/\D/g, ''),

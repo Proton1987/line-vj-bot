@@ -129,24 +129,37 @@ function welcome(adminUrl, rates) {
 function instruction(adminUrl) {
   const ex = (t, o = {}) => text(t, { size: 'xs', color: '#555555', ...o });
   return flexMsg(
-    '📌 คู่มือวิธีใช้งานพิมพ์สั่งการคำนวณราคา',
+    '📌 คู่มือวิธีใช้งานคำนวณราคาและระบบฟังเพลง',
     bubble({
-      header: vbox([text('❓ วิธีพิมพ์คำนวณราคา', { weight: 'bold', color: '#FFFFFF', size: 'md' })], { backgroundColor: '#17A2B8' }),
+      header: vbox([text('❓ คู่มือวิธีใช้งาน', { weight: 'bold', color: '#FFFFFF', size: 'md' })], { backgroundColor: '#17A2B8' }),
       body: vbox(
         [
-          text('พิมพ์เวลาที่ไลฟ์เข้ามาในแชทได้ทันทีครับ ตัวอย่างเช่น:', { size: 'xs', color: '#333333' }),
+          // --- แจ้งระบบเพลงใหม่ ---
+          vbox(
+            [
+              text('✨ ระบบฟังเพลงใหม่ เปิดใช้งานแล้ว! 🎵', { weight: 'bold', size: 'xs', color: '#00B900' }),
+              ex('• พิมพ์คำว่า "ขอเพลง" หรือ "ขอเพลง [ชื่อเพลง]"', { weight: 'bold', color: '#111111' }),
+              ex('• หรือแตะปุ่ม "ขอเพลง" บนริชเมนูด้านล่างได้ทันที'),
+              ex('• ระบบจะส่งการ์ดเปิดเครื่องเล่นเพลง (LIFF) พร้อมระบบ Autoplay เล่นเพลงต่อเนื่องให้อัตโนมัติเหมือน YouTube/Spotify'),
+            ],
+            { spacing: 'xs', backgroundColor: '#E8F5E9', paddingAll: 'md', cornerRadius: 'md', borderColor: '#81C784', borderWidth: '1px' }
+          ),
+
+          { type: 'separator', margin: 'xs' },
+
+          // --- วิธีคำนวณราคาเดิม ---
+          text('💰 วิธีพิมพ์สั่งคำนวณราคาดันฟีด:', { weight: 'bold', size: 'xs', color: '#333333' }),
           vbox(
             [
               ex('• 8.30ชม หรือ 8.30 ชม. (8 ชั่วโมง 30 นาที)', { color: '#1DB446', weight: 'bold' }),
               ex('• 2:30 (2 ชั่วโมง 30 นาที)'),
               ex('• 4 ชม (4 ชั่วโมง)'),
-              ex('• 8 ชม 30 นาที'),
               ex('• 540 นาที (คำนวณเป็นนาที)'),
             ],
             { spacing: 'xs', backgroundColor: '#F8F9FA', paddingAll: 'md', cornerRadius: 'md' }
           ),
           text('ถ้าพิมพ์เป็นตัวเลขล้วน เช่น "8" ระบบจะถามว่าหมายถึงชั่วโมงหรือนาที', { size: 'xxs', color: '#777777' }),
-          text('⚡ ระบบจะสรุปยอดให้ตรวจสอบ เมื่อกดยืนยันจะส่ง PromptPay QR Code ให้สแกนชำระ จากนั้นส่งสลิปมาในแชทนี้ได้เลย', {
+          text('⚡ ระบบจะสรุปยอด เมื่อกดยืนยันจะส่ง PromptPay QR Code ให้สแกนชำระ และส่งสลิปมาในแชทนี้ได้เลย', {
             size: 'xs', color: GREEN, weight: 'bold',
           }),
         ],
@@ -154,10 +167,13 @@ function instruction(adminUrl) {
       ),
       foot: footer([uriButton('💬 ติดต่อแอดมิน', adminUrl)]),
     }),
-    quick(qUri('💬 คุยกับแอดมิน', adminUrl), qMsg('💰 ดูราคาบริการ', 'ราคา'))
+    quick(
+      qMsg('🎵 ขอเพลง', 'ขอเพลง'),
+      qMsg('💰 ดูราคาบริการ', 'ราคา'),
+      qUri('💬 คุยกับแอดมิน', adminUrl)
+    )
   );
 }
-
 // การ์ดให้ลูกค้าตรวจสอบก่อนออก QR
 function confirmCard({ minutes, pricing, adminUrl }) {
   const dur = formatDuration(minutes);
@@ -320,20 +336,110 @@ function adminNewCustomer(customer, reason) {
   );
 }
 
+// การ์ดให้แอดมินตรวจข้อความก่อนส่งประกาศจริง
+function broadcastPreview({ id, message, count }) {
+  const shown = message.length > 1000 ? `${message.slice(0, 1000)}…` : message;
+  return flexMsg(
+    `📢 ยืนยันส่งประกาศถึง ${count} คน`,
+    bubble({
+      size: 'kilo',
+      header: vbox([text('📢 ยืนยันส่งประกาศ', { weight: 'bold', color: '#FFFFFF', size: 'md' })], { backgroundColor: '#F59E0B' }),
+      body: vbox(
+        [
+          row('ผู้รับ', `${count} คน`),
+          text('ข้อความที่จะส่ง', { size: 'xs', color: '#888888', margin: 'md' }),
+          text(shown, { size: 'sm', color: '#333333' }),
+          text('ส่งแล้วเรียกคืนไม่ได้ และนับเป็นโควตาข้อความของ OA', { size: 'xxs', color: '#B45309', margin: 'md' }),
+        ],
+        { spacing: 'sm' }
+      ),
+      foot: footer([
+        postbackButton('✅ ส่งเลย', `a=bc_send&b=${id}`, 'ส่งประกาศ'),
+        postbackButton('ยกเลิก', `a=bc_cancel&b=${id}`, 'ยกเลิกประกาศ', { style: 'secondary', color: '#AAAAAA' }),
+      ]),
+    })
+  );
+}
+
+function ytCard({ song, liffId }) {
+  const liffUrl = `https://liff.line.me/${liffId}?v=${song.videoId}&t=${encodeURIComponent(song.title)}&liffId=${liffId}`;
+
+  return {
+    type: 'flex',
+    altText: `🎵 เพลง: ${song.title}`,
+    contents: {
+      type: 'bubble',
+      hero: {
+        type: 'image',
+        url: song.thumbnail,
+        size: 'full',
+        aspectRatio: '16:9',
+        aspectMode: 'cover',
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'text',
+            text: '🎵 ผลการค้นหาเพลง',
+            weight: 'bold',
+            size: 'xs',
+            color: '#00B900',
+          },
+          {
+            type: 'text',
+            text: song.title,
+            weight: 'bold',
+            size: 'md',
+            wrap: true,
+            margin: 'xs',
+          },
+          {
+            type: 'text',
+            text: `ช่อง: ${song.channelTitle}`,
+            size: 'xs',
+            color: '#AAAAAA',
+            margin: 'xs',
+          },
+        ],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#FF0000',
+            height: 'sm',
+            action: {
+              type: 'uri',
+              label: '▶️ เปิดฟังใน LINE',
+              uri: liffUrl,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
 const ADMIN_HELP = [
   'คำสั่งแอดมิน',
   '/pending  ดูรายการที่ยังไม่ชำระ/รอตรวจสลิป',
   '/approve <userId> [THLiveID]  อนุมัติลูกค้า',
   '/revoke <userId>  ระงับลูกค้า',
+  '/broadcast <ข้อความ>  ส่งประกาศถึงลูกค้าทุกคน (มีขั้นยืนยันก่อนส่ง)',
   '/help  ดูคำสั่งนี้',
   '',
   'พิมพ์ myid เพื่อดู userId ของตัวเอง (ใช้ตั้งค่า ADMIN_USER_IDS)',
 ].join('\n');
 
 module.exports = {
-  fmtBaht, STATUS_LABEL, describePricing,
+  ytCard,fmtBaht, STATUS_LABEL, describePricing,
   welcome, instruction, confirmCard, paymentCard, qrImage,
   invalidTime, tooLarge, ambiguous, notRegistered, qrFailed,
   slipReceived, slipNoOrder, paidNotice, rejectedNotice, approvedNotice,
-  adminSlip, adminNewCustomer, ADMIN_HELP,
+  adminSlip, adminNewCustomer, broadcastPreview, ADMIN_HELP,
 };
