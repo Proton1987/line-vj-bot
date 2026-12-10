@@ -1,5 +1,6 @@
 import type { Song } from '../types';
 import { DEFAULT_FAVICON, VIDEO_ID_RE, fmtTime, thumbUrl } from '../utils';
+import { apiUrl } from '../api';
 import {
   autoQueue, bufferedPct, currentSong, curText, durText, historyLen, isLoading, isPlaying,
   rememberSong, repeatOne, seekDisabled, seekValue, setStatus, showToast, userQueue,
@@ -210,7 +211,7 @@ export function pauseAudio(): void {
 // ลิงก์ ?v= ไม่มีข้อมูลความยาวมาด้วย ขอจากเซิร์ฟเวอร์
 async function fetchDuration(song: Song, token: number): Promise<void> {
   try {
-    const res = await fetch(`/api/duration?v=${encodeURIComponent(song.videoId)}`);
+    const res = await fetch(apiUrl(`/api/duration?v=${encodeURIComponent(song.videoId)}`));
     if (!res.ok) return;
     const data = await res.json();
     if (data.ok && data.duration > 0 && token === playToken && current) {
@@ -286,7 +287,7 @@ export async function playSong(song: Song, { fromHistory = false } = {}): Promis
 
   lastSrcChange = Date.now();
   needsReattach = false;
-  audio.src = `/api/stream?v=${encodeURIComponent(song.videoId)}`;
+  audio.src = apiUrl(`/api/stream?v=${encodeURIComponent(song.videoId)}`);
   audio.load();
   renderTime();
   syncPlayBtn();
@@ -305,14 +306,14 @@ export async function playSong(song: Song, { fromHistory = false } = {}): Promis
 }
 
 async function fetchRelated(song: Song): Promise<Song[]> {
-  const res = await fetch(`/api/related?title=${encodeURIComponent(song.title)}&v=${encodeURIComponent(song.videoId)}`);
+  const res = await fetch(apiUrl(`/api/related?title=${encodeURIComponent(song.title)}&v=${encodeURIComponent(song.videoId)}`));
   if (!res.ok) throw new Error(`related ${res.status}`);
   const data = await res.json();
   return data.ok && Array.isArray(data.results) ? data.results : [];
 }
 
 async function fetchSearch(query: string): Promise<Song[]> {
-  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+  const res = await fetch(apiUrl(`/api/search?q=${encodeURIComponent(query)}`));
   if (!res.ok) throw new Error(`search ${res.status}`);
   const data = await res.json();
   return data.ok && Array.isArray(data.results) ? data.results : [];
@@ -365,7 +366,7 @@ function warmNext(): void {
   if (!next || warmed.has(next.videoId)) return;
   warmed.add(next.videoId);
   if (warmed.size > 40) warmed.delete(warmed.values().next().value as string);
-  fetch(`/api/duration?v=${encodeURIComponent(next.videoId)}`).catch(() => {});
+  fetch(apiUrl(`/api/duration?v=${encodeURIComponent(next.videoId)}`)).catch(() => {});
 }
 
 /* ---------- ปุ่มต่างๆ ที่ UI เรียกใช้ ---------- */

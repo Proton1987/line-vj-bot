@@ -1,6 +1,7 @@
 import { signal, computed } from '@preact/signals';
 import type { Song } from '../types';
 import { MAX_QUERY_CHARS, VIDEO_ID_RE, lsGet, lsRemove, lsSet } from '../utils';
+import { apiUrl } from '../api';
 
 /* ---------- สถานะตัวเล่น (engine เป็นคนเขียน, คอมโพเนนต์อ่านอย่างเดียว) ---------- */
 export const currentSong = signal<Song | null>(null);
@@ -112,7 +113,7 @@ export async function runSearch(): Promise<void> {
 
   searchState.value = 'loading';
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+    const res = await fetch(apiUrl(`/api/search?q=${encodeURIComponent(query)}`));
     if (res.status === 429) {
       searchState.value = 'rate';
       return;

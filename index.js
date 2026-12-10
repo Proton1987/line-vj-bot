@@ -26,6 +26,23 @@ let activeStreams = 0;
 
 const AUDIO_MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', webm: 'audio/webm', opus: 'audio/ogg', ogg: 'audio/ogg', mp3: 'audio/mpeg' };
 
+const ALLOWED_ORIGINS = new Set([
+  'https://line-vj-bot-xi.vercel.app',
+  ...(process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+]);
+
+function corsMiddleware(req, res, next) {
+  const origin = req.headers.origin;
+  if (origin && (ALLOWED_ORIGINS.has(origin) || /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin))) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Range');
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  return next();
+}
+
 // จำกัดจำนวนครั้งต่อ IP ต่อหน้าต่างเวลา (in-memory พอสำหรับเครื่องเดียว)
 function createIpLimiter({ windowMs, max }) {
   const hits = new Map(); // ip -> { count, resetAt }
@@ -156,6 +173,7 @@ async function main() {
 
   const app = express();
   app.set('trust proxy', process.env.TRUST_PROXY ? (Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY) : 1);
+  app.use(corsMiddleware);
 
   // ดักบล็อก favicon.ico เพื่อไม่ให้ขึ้น Error 404 ใน Console
   app.get('/favicon.ico', (req, res) => res.status(204).end());

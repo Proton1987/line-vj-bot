@@ -1,6 +1,7 @@
 import { MAX_QUERY_CHARS, VIDEO_ID_RE } from './utils';
 import { playSong } from './audio/engine';
 import { runSearch, searchText } from './state/store';
+import { apiUrl } from './api';
 
 // SDK ของ LINE โหลดจาก <script> ใน liff.html เป็นตัวแปร global
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,7 +25,7 @@ export async function initLiff(): Promise<void> {
   const { q: initialQ, v: initialV } = getParams();
   try {
     // liffId มาจากเซิร์ฟเวอร์ เพราะลิงก์ liff.line.me/{id} ไม่ได้พก liffId มาใน query
-    const res = await fetch('/api/config');
+    const res = await fetch(apiUrl('/api/config'));
     const conf = res.ok ? await res.json() : null;
     if (conf && conf.liffId && typeof liff !== 'undefined') {
       await liff.init({ liffId: conf.liffId });
